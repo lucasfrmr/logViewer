@@ -1,0 +1,20 @@
+{
+  "name": "log-viewer",
+  "version": "1.0.0",
+  "description": "A simple Express web app to view syslogs",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "ejs": "^3.1.10"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.4"
+  },
+  "keywords": ["express", "logs", "viewer"],
+  "author": "",
+  "license": "MIT"
+}

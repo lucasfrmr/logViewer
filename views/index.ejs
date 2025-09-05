@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>System Log Viewer</title>
+    <link rel="stylesheet" href="/styles.css">
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #1e1e1e;
+            color: #d4d4d4;
+        }
+        
+        .header {
+            background-color: #2d2d30;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            border: 1px solid #3e3e42;
+        }
+        
+        .header h1 {
+            margin: 0 0 20px 0;
+            color: #569cd6;
+            font-size: 24px;
+        }
+        
+        .controls {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+        
+        .search-box {
+            background-color: #3c3c3c;
+            border: 1px solid #5a5a5a;
+            color: #d4d4d4;
+            padding: 8px 12px;
+            border-radius: 4px;
+            width: 250px;
+            flex: 1;
+            min-width: 200px;
+        }
+        
+        .btn {
+            background-color: #0e639c;
+            border: 1px solid #1177bb;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 4px;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-block;
+        }
+        
+        .btn:hover {
+            background-color: #1177bb;
+        }
+        
+        .btn-secondary {
+            background-color: #5a5a5a;
+            border: 1px solid #6a6a6a;
+        }
+        
+        .btn-secondary:hover {
+            background-color: #6a6a6a;
+        }
+        
+        .info {
+            color: #9cdcfe;
+            font-size: 14px;
+        }
+        
+        .table-container {
+            background-color: #252526;
+            border: 1px solid #3e3e42;
+            border-radius: 8px;
+            overflow-x: auto;
+        }
+        
+        .log-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+        }
+        
+        .log-table th {
+            background-color: #37373d;
+            color: #cccccc;
+            padding: 8px;
+            text-align: left;
+            border-bottom: 2px solid #3e3e42;
+            position: sticky;
+            top: 0;
+            cursor: pointer;
+            user-select: none;
+            vertical-align: top;
+        }
+        
+        .log-table th .header-content {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+        
+        .log-table th .header-title {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-weight: bold;
+        }
+        
+        .log-table th .sort-indicator {
+            margin-left: 5px;
+            color: #888;
+        }
+        
+        .log-table th.sort-asc .sort-indicator {
+            color: #569cd6;
+        }
+        
+        .log-table th.sort-desc .sort-indicator {
+            color: #569cd6;
+        }
+        
+        .log-table th .header-filter {
+            margin-top: 4px;
+        }
+        
+        .header-filter select {
+            background-color: #2d2d30;
+            border: 1px solid #5a5a5a;
+            color: #d4d4d4;
+            padding: 4px 6px;
+            border-radius: 3px;
+            font-size: 11px;
+            width: 100%;
+            min-width: 80px;
+        }
+        
+        .header-filter select:focus {
+            outline: none;
+            border-color: #569cd6;
+        }
+        
+        .log-table th:hover {
+            background-color: #404040;
+        }
+        
+        .log-table th.sortable .header-title {
+            cursor: pointer;
+        }
+        
+        .log-table th.sortable .header-title:hover {
+            color: #569cd6;
+        }
+        
+        .log-table td {
+            padding: 8px;
+            border-bottom: 1px solid #3e3e42;
+            vertical-align: top;
+        }
+        
+        .log-table tr:nth-child(even) {
+            background-color: #2d2d30;
+        }
+        
+        .log-table tr:hover {
+            background-color: #333338;
+        }
+        
+        .timestamp {
+            color: #4ec9b0;
+            font-weight: bold;
+            white-space: nowrap;
+            min-width: 200px;
+        }
+        
+        .source {
+            color: #dcdcaa;
+            white-space: nowrap;
+            min-width: 120px;
+        }
+        
+        .client-ip {
+            color: #9cdcfe;
+            white-space: nowrap;
+            min-width: 100px;
+        }
+        
+        .device-name {
+            color: #ce9178;
+            white-space: nowrap;
+            min-width: 120px;
+        }
+        
+        .message {
+            color: #d4d4d4;
+            word-break: break-word;
+        }
+        
+        .log-type {
+            padding: 2px 6px;
+            border-radius: 3px;
+            font-size: 11px;
+            font-weight: bold;
+            text-transform: uppercase;
+            white-space: nowrap;
+        }
+        
+        .log-type.dhcp {
+            background-color: #4ec9b0;
+            color: #000;
+        }
+        
+        .log-type.wifi {
+            background-color: #c586c0;
+            color: #000;
+        }
+        
+        .log-type.scan {
+            background-color: #dcdcaa;
+            color: #000;
+        }
+        
+        .log-type.other {
+            background-color: #6a6a6a;
+            color: #fff;
+        }
+        
+        .pagination {
+            margin: 20px 0;
+            text-align: center;
+        }
+        
+        .pagination a, .pagination span {
+            display: inline-block;
+            padding: 8px 12px;
+            margin: 0 4px;
+            background-color: #2d2d30;
+            color: #d4d4d4;
+            text-decoration: none;
+            border: 1px solid #3e3e42;
+            border-radius: 4px;
+        }
+        
+        .pagination a:hover {
+            background-color: #3e3e42;
+        }
+        
+        .pagination .current {
+            background-color: #0e639c;
+            color: white;
+        }
+        
+        .pagination .disabled {
+            opacity: 0.5;
+            pointer-events: none;
+        }
+        
+        .per-page-selector {
+            margin-top: 10px;
+        }
+        
+        .per-page-selector select {
+            background-color: #3c3c3c;
+            border: 1px solid #5a5a5a;
+            color: #d4d4d4;
+            padding: 5px 8px;
+            border-radius: 4px;
+        }
+        
+        @media (max-width: 1024px) {
+            .log-table th:nth-child(2), 
+            .log-table td:nth-child(2) {
+                display: none; /* Hide source column on smaller screens */
+            }
+        }
+
+        @media (max-width: 768px) {
+            body {
+                padding: 10px;
+            }
+            
+            .controls {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 15px;
+            }
+            
+            .search-box {
+                width: 100%;
+            }
+            
+            .header-filter select {
+                font-size: 10px;
+                padding: 2px 4px;
+            }
+            
+            .log-table th .header-content {
+                gap: 2px;
+            }
+            
+            .log-table th .header-title {
+                font-size: 11px;
+            }
+            
+            .log-table {
+                font-size: 11px;
+            }
+            
+            .log-table th, .log-table td {
+                padding: 6px 4px;
+            }
+            
+            .log-table th:nth-child(5), 
+            .log-table td:nth-child(5) {
+                display: none; /* Hide type column on mobile */
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>System Log Viewer</h1>
+        
+        <div class="controls">
+            <input type="text" id="searchBox" class="search-box" placeholder="Search logs..." value="<%= search %>">
+            
+            <button onclick="applyFilters()" class="btn">Search</button>
+            <button onclick="clearAllFilters()" class="btn btn-secondary">Clear Filters</button>
+            <% if (search) { %>
+                <a href="/?perPage=<%= perPage %>" class="btn btn-secondary">Clear Search</a>
+            <% } %>
+        </div>
+        
+        <div class="info">
+            Showing <%= logs.length %> of <%= totalLogs %> log entries
+            <% if (search) { %>
+                (filtered by: "<%= search %>")
+            <% } %>
+        </div>
+        
+        <div class="per-page-selector">
+            <label>Entries per page: </label>
+            <select onchange="changePerPage(this.value)">
+                <option value="25" <%= perPage == 25 ? 'selected' : '' %>>25</option>
+                <option value="50" <%= perPage == 50 ? 'selected' : '' %>>50</option>
+                <option value="100" <%= perPage == 100 ? 'selected' : '' %>>100</option>
+                <option value="200" <%= perPage == 200 ? 'selected' : '' %>>200</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="table-container">
+        <% if (logs.length === 0) { %>
+            <div style="padding: 20px; text-align: center;">
+                <span>No log entries found.</span>
+            </div>
+        <% } else { %>
+            <table class="log-table" id="logTable">
+                <thead>
+                    <tr>
+                        <th class="sortable" data-sort="timestamp">
+                            <div class="header-content">
+                                <div class="header-title">
+                                    Timestamp
+                                    <span class="sort-indicator">⇅</span>
+                                </div>
+                            </div>
+                        </th>
+                        <th class="sortable" data-sort="source">
+                            <div class="header-content">
+                                <div class="header-title">
+                                    Source
+                                    <span class="sort-indicator">⇅</span>
+                                </div>
+                            </div>
+                        </th>
+                        <th class="sortable" data-sort="clientIP">
+                            <div class="header-content">
+                                <div class="header-title">
+                                    Client IP
+                                    <span class="sort-indicator">⇅</span>
+                                </div>
+                                <div class="header-filter">
+                                    <select id="ipFilter" onclick="event.stopPropagation()">
+                                        <option value="">All IPs</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </th>
+                        <th class="sortable" data-sort="deviceName">
+                            <div class="header-content">
+                                <div class="header-title">
+                                    Device
+                                    <span class="sort-indicator">⇅</span>
+                                </div>
+                                <div class="header-filter">
+                                    <select id="deviceFilter" onclick="event.stopPropagation()">
+                                        <option value="">All Devices</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </th>
+                        <th>
+                            <div class="header-content">
+                                <div class="header-title">Type</div>
+                                <div class="header-filter">
+                                    <select id="typeFilter" onclick="event.stopPropagation()">
+                                        <option value="">All Types</option>
+                                        <option value="dhcp">DHCP</option>
+                                        <option value="wifi">WiFi/STA</option>
+                                        <option value="scan">Scanning</option>
+                                        <option value="other">Other</option>
+                                    </select>
+                                </div>
+                            </div>
+                        </th>
+                        <th class="sortable" data-sort="message">
+                            <div class="header-content">
+                                <div class="header-title">
+                                    Message
+                                    <span class="sort-indicator">⇅</span>
+                                </div>
+                            </div>
+                        </th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% logs.forEach(function(log) { %>
+                        <tr data-type="<%= log.logType %>">
+                            <td class="timestamp"><%= log.timestamp %></td>
+                            <td class="source"><%= log.source %></td>
+                            <td class="client-ip"><%= log.clientIP || '-' %></td>
+                            <td class="device-name"><%= log.deviceName || '-' %></td>
+                            <td>
+                                <span class="log-type <%= log.logType %>"><%= log.logType %></span>
+                            </td>
+                            <td class="message"><%= log.message %></td>
+                        </tr>
+                    <% }); %>
+                </tbody>
+            </table>
+        <% } %>
+    </div>
+
+    <% if (totalPages > 1) { %>
+        <div class="pagination">
+            <% if (hasPrevPage) { %>
+                <a href="?page=<%= currentPage - 1 %>&perPage=<%= perPage %>&search=<%= encodeURIComponent(search) %>">&laquo; Previous</a>
+            <% } else { %>
+                <span class="disabled">&laquo; Previous</span>
+            <% } %>
+
+            <% 
+                let startPage = Math.max(1, currentPage - 2);
+                let endPage = Math.min(totalPages, currentPage + 2);
+                
+                if (startPage > 1) { %>
+                    <a href="?page=1&perPage=<%= perPage %>&search=<%= encodeURIComponent(search) %>">1</a>
+                    <% if (startPage > 2) { %>
+                        <span>...</span>
+                    <% } %>
+                <% }
+                
+                for (let i = startPage; i <= endPage; i++) { %>
+                    <% if (i === currentPage) { %>
+                        <span class="current"><%= i %></span>
+                    <% } else { %>
+                        <a href="?page=<%= i %>&perPage=<%= perPage %>&search=<%= encodeURIComponent(search) %>"><%= i %></a>
+                    <% } %>
+                <% }
+                
+                if (endPage < totalPages) { %>
+                    <% if (endPage < totalPages - 1) { %>
+                        <span>...</span>
+                    <% } %>
+                    <a href="?page=<%= totalPages %>&perPage=<%= perPage %>&search=<%= encodeURIComponent(search) %>"><%= totalPages %></a>
+                <% } %>
+
+            <% if (hasNextPage) { %>
+                <a href="?page=<%= currentPage + 1 %>&perPage=<%= perPage %>&search=<%= encodeURIComponent(search) %>">Next &raquo;</a>
+            <% } else { %>
+                <span class="disabled">Next &raquo;</span>
+            <% } %>
+        </div>
+    <% } %>
+
+    <script>
+        let sortColumn = '';
+        let sortDirection = 'asc';
+
+        function changePerPage(value) {
+            const url = new URL(window.location);
+            url.searchParams.set('perPage', value);
+            url.searchParams.set('page', '1'); // Reset to first page
+            window.location.href = url.toString();
+        }
+
+        function applyFilters() {
+            const searchValue = document.getElementById('searchBox').value;
+            const url = new URL(window.location);
+            
+            if (searchValue.trim()) {
+                url.searchParams.set('search', searchValue);
+            } else {
+                url.searchParams.delete('search');
+            }
+            
+            url.searchParams.set('page', '1'); // Reset to first page
+            window.location.href = url.toString();
+        }
+
+        function clearAllFilters() {
+            // Reset all filter dropdowns
+            document.getElementById('typeFilter').value = '';
+            document.getElementById('deviceFilter').value = '';
+            document.getElementById('ipFilter').value = '';
+            
+            // Show all rows
+            const rows = document.querySelectorAll('#logTable tbody tr');
+            rows.forEach(row => {
+                row.style.display = '';
+            });
+            
+            // Update the count display
+            updateFilteredCount();
+        }
+
+        function sortTable(column) {
+            const table = document.getElementById('logTable');
+            const tbody = table.querySelector('tbody');
+            const rows = Array.from(tbody.querySelectorAll('tr'));
+            const header = document.querySelector(`th[data-sort="${column}"]`);
+
+            // Update sort direction
+            if (sortColumn === column) {
+                sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+            } else {
+                sortColumn = column;
+                sortDirection = 'asc';
+            }
+
+            // Update header styles
+            table.querySelectorAll('th .sort-indicator').forEach(indicator => {
+                indicator.textContent = '⇅';
+                indicator.style.color = '#888';
+            });
+            
+            if (header) {
+                const indicator = header.querySelector('.sort-indicator');
+                if (indicator) {
+                    indicator.textContent = sortDirection === 'asc' ? '↑' : '↓';
+                    indicator.style.color = '#569cd6';
+                }
+                header.classList.remove('sort-asc', 'sort-desc');
+                header.classList.add(sortDirection === 'asc' ? 'sort-asc' : 'sort-desc');
+            }
+
+            // Sort rows
+            rows.sort((a, b) => {
+                let aVal, bVal;
+                
+                switch(column) {
+                    case 'timestamp':
+                        aVal = a.querySelector('.timestamp').textContent.trim();
+                        bVal = b.querySelector('.timestamp').textContent.trim();
+                        return sortDirection === 'asc' 
+                            ? new Date(aVal) - new Date(bVal)
+                            : new Date(bVal) - new Date(aVal);
+                    case 'clientIP':
+                        aVal = a.querySelector('.client-ip').textContent.trim();
+                        bVal = b.querySelector('.client-ip').textContent.trim();
+                        // Handle IP sorting numerically
+                        if (aVal === '-') aVal = '0.0.0.0';
+                        if (bVal === '-') bVal = '0.0.0.0';
+                        const ipA = aVal.split('.').map(num => parseInt(num.padStart(3, '0'))).join('');
+                        const ipB = bVal.split('.').map(num => parseInt(num.padStart(3, '0'))).join('');
+                        return sortDirection === 'asc' 
+                            ? ipA.localeCompare(ipB) 
+                            : ipB.localeCompare(ipA);
+                    case 'source':
+                        aVal = a.querySelector('.source').textContent.trim();
+                        bVal = b.querySelector('.source').textContent.trim();
+                        break;
+                    case 'deviceName':
+                        aVal = a.querySelector('.device-name').textContent.trim();
+                        bVal = b.querySelector('.device-name').textContent.trim();
+                        break;
+                    case 'message':
+                        aVal = a.querySelector('.message').textContent.trim();
+                        bVal = b.querySelector('.message').textContent.trim();
+                        break;
+                    default:
+                        return 0;
+                }
+
+                if (sortDirection === 'asc') {
+                    return aVal.localeCompare(bVal);
+                } else {
+                    return bVal.localeCompare(aVal);
+                }
+            });
+
+            // Rebuild table body
+            rows.forEach(row => tbody.appendChild(row));
+            
+            // Update filtered count after sorting
+            updateFilteredCount();
+        }
+
+        function applyAllFilters() {
+            const typeFilter = document.getElementById('typeFilter').value;
+            const deviceFilter = document.getElementById('deviceFilter').value;
+            const ipFilter = document.getElementById('ipFilter').value;
+            const rows = document.querySelectorAll('#logTable tbody tr');
+            
+            rows.forEach(row => {
+                const rowType = row.dataset.type;
+                const rowDevice = row.querySelector('.device-name').textContent.trim();
+                const rowIP = row.querySelector('.client-ip').textContent.trim();
+                
+                let showRow = true;
+                
+                // Type filter - only hide if a specific type is selected and it doesn't match
+                if (typeFilter && typeFilter !== '' && rowType !== typeFilter) {
+                    showRow = false;
+                }
+                
+                // Device filter - only hide if a specific device is selected and it doesn't match
+                if (deviceFilter && deviceFilter !== '') {
+                    if (rowDevice === '-' || rowDevice !== deviceFilter) {
+                        showRow = false;
+                    }
+                }
+                
+                // IP filter - only hide if a specific IP is selected and it doesn't match
+                if (ipFilter && ipFilter !== '') {
+                    if (rowIP === '-' || rowIP !== ipFilter) {
+                        showRow = false;
+                    }
+                }
+                
+                row.style.display = showRow ? '' : 'none';
+            });
+            
+            // Update the info display to show filtered count
+            updateFilteredCount();
+        }
+
+        function updateFilteredCount() {
+            const visibleRows = document.querySelectorAll('#logTable tbody tr:not([style*="display: none"])');
+            const totalRows = document.querySelectorAll('#logTable tbody tr');
+            const infoElement = document.querySelector('.info');
+            
+            if (infoElement) {
+                const originalText = infoElement.textContent;
+                const searchText = originalText.includes('(filtered by:') ? 
+                    originalText.substring(originalText.indexOf('(filtered by:')) : '';
+                
+                if (visibleRows.length !== totalRows.length) {
+                    infoElement.textContent = `Showing ${visibleRows.length} of ${totalRows.length} log entries (client-side filtered) ${searchText}`;
+                } else {
+                    infoElement.textContent = `Showing ${totalRows.length} of ${totalRows.length} log entries ${searchText}`;
+                }
+            }
+        }
+
+        function populateFilters() {
+            const deviceSet = new Set();
+            const ipSet = new Set();
+            const rows = document.querySelectorAll('#logTable tbody tr');
+            
+            rows.forEach(row => {
+                const device = row.querySelector('.device-name').textContent.trim();
+                const ip = row.querySelector('.client-ip').textContent.trim();
+                
+                if (device && device !== '-') {
+                    deviceSet.add(device);
+                }
+                
+                if (ip && ip !== '-') {
+                    ipSet.add(ip);
+                }
+            });
+            
+            // Populate device filter
+            const deviceFilter = document.getElementById('deviceFilter');
+            deviceFilter.innerHTML = '<option value="">All Devices</option>';
+            Array.from(deviceSet).sort().forEach(device => {
+                const option = document.createElement('option');
+                option.value = device;
+                option.textContent = device;
+                deviceFilter.appendChild(option);
+            });
+            
+            // Populate IP filter
+            const ipFilter = document.getElementById('ipFilter');
+            ipFilter.innerHTML = '<option value="">All IPs</option>';
+            Array.from(ipSet).sort((a, b) => {
+                // Sort IPs numerically
+                const aNum = a.split('.').map(num => parseInt(num)).reduce((acc, num, i) => acc + (num * Math.pow(256, 3 - i)), 0);
+                const bNum = b.split('.').map(num => parseInt(num)).reduce((acc, num, i) => acc + (num * Math.pow(256, 3 - i)), 0);
+                return aNum - bNum;
+            }).forEach(ip => {
+                const option = document.createElement('option');
+                option.value = ip;
+                option.textContent = ip;
+                ipFilter.appendChild(option);
+            });
+        }
+
+        // Event listeners
+        document.addEventListener('DOMContentLoaded', function() {
+            // Populate filter dropdowns
+            populateFilters();
+            
+            // Initialize filtered count display
+            updateFilteredCount();
+            
+            // Add click handlers to sortable headers (only to the title, not the whole header)
+            document.querySelectorAll('th.sortable .header-title').forEach(title => {
+                title.addEventListener('click', (e) => {
+                    const th = title.closest('th');
+                    const column = th.dataset.sort;
+                    if (column) {
+                        sortTable(column);
+                    }
+                });
+            });
+
+            // Add filter handlers
+            document.getElementById('typeFilter').addEventListener('change', applyAllFilters);
+            document.getElementById('deviceFilter').addEventListener('change', applyAllFilters);
+            document.getElementById('ipFilter').addEventListener('change', applyAllFilters);
+
+            // Add enter key handler for search
+            document.getElementById('searchBox').addEventListener('keypress', function(e) {
+                if (e.key === 'Enter') {
+                    applyFilters();
+                }
+            });
+        });
+    </script>
+</body>
+</html>
