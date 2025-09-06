@@ -1,17 +1,185 @@
-const express = require("express");
-const fs = require("fs");
-const path = require("path");
+require('dotenv').config();
+const express = require('express');
+const fs = require('fs');
+const path = require('path');
+const session = require('express-session');
+const passport = require('passport');
+const GoogleStrategy = require('passport-google-oauth20').Strategy;
+const { PrismaClient } = require('@prisma/client');
+const { PrismaSessionStore } = require('@quixo3/prisma-session-store');
+
+const prisma = new PrismaClient();
 
 const app = express();
 const PORT = process.env.PORT || 5555;
 
 // Set EJS as template engine
-app.set("view engine", "ejs");
-app.set("views", path.join(__dirname, "views"));
+app.set('view engine', 'ejs');
+app.set('views', path.join(__dirname, 'views'));
 
-// Serve static files
 // Serve static files from this project directory regardless of CWD
-app.use(express.static(path.join(__dirname, "public")));
+app.use(express.static(path.join(__dirname, 'public')));
+
+// Sessions with Prisma-backed store
+const sessionSecret = process.env.SESSION_SECRET || 'dev-secret-change-me';
+app.use(
+  session({
+    secret: sessionSecret,
+    resave: false,
+    saveUninitialized: false,
+    cookie: {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: !!process.env.COOKIE_SECURE,
+      maxAge: 1000 * 60 * 60 * 8 // 8 hours
+    },
+    store: new PrismaSessionStore(prisma, {
+      checkPeriod: 120000,
+      dbRecordIdFunction: undefined,
+      dbRecordIdIsSessionId: false
+    })
+  })
+);
+
+app.use(passport.initialize());
+app.use(passport.session());
+
+// Passport serialize/deserialize
+passport.serializeUser((user, done) => {
+  done(null, user.id);
+});
+passport.deserializeUser(async (id, done) => {
+  try {
+    const user = await prisma.user.findUnique({ where: { id } });
+    done(null, user || null);
+  } catch (e) {
+    done(e);
+  }
+});
+
+const allowedEmails = (process.env.ALLOWED_EMAILS || '')
+  .split(',')
+  .map(s => s.trim().toLowerCase())
+  .filter(Boolean);
+
+// Google OAuth strategy
+passport.use(
+  new GoogleStrategy(
+    {
+      clientID: process.env.GOOGLE_CLIENT_ID || '',
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+      callbackURL: process.env.GOOGLE_CALLBACK_URL || '/auth/google/callback'
+    },
+    async (accessToken, refreshToken, profile, done) => {
+      try {
+        const emailRaw = (profile.emails && profile.emails[0] && profile.emails[0].value) || '';
+        const email = emailRaw.toLowerCase();
+        console.log('[oauth] profile email:', emailRaw);
+        if (allowedEmails.length && !allowedEmails.includes(email)) {
+          console.warn('[oauth] blocked email not in ALLOWED_EMAILS:', emailRaw);
+          return done(null, false, { message: 'Email not allowed' });
+        }
+
+        const user = await prisma.user.upsert({
+          where: { email },
+          create: {
+            email,
+            name: profile.displayName || null,
+            image: (profile.photos && profile.photos[0] && profile.photos[0].value) || null,
+            accounts: {
+              create: {
+                provider: 'google',
+                providerAccountId: profile.id,
+                type: 'oauth',
+                access_token: accessToken || null,
+                refresh_token: refreshToken || null
+              }
+            }
+          },
+          update: {
+            name: profile.displayName || null,
+            image: (profile.photos && profile.photos[0] && profile.photos[0].value) || null
+          }
+        });
+
+  console.log('[oauth] upserted user id:', user.id);
+  return done(null, user);
+      } catch (e) {
+  console.error('[oauth] error:', e);
+        return done(e);
+      }
+    }
+  )
+);
+
+// Auth routes
+app.get('/auth/google', passport.authenticate('google', { scope: ['profile', 'email'] }));
+function handleGoogleCallback(req, res, next) {
+  passport.authenticate('google', (err, user, info) => {
+    if (err) {
+      console.error('[oauth] callback error:', err);
+      return res.redirect('/login?error=oauth_error');
+    }
+    if (!user) {
+      const msg = (info && info.message) || 'auth_failed';
+      console.warn('[oauth] no user from callback:', msg);
+      return res.redirect('/login?error=' + encodeURIComponent(msg));
+    }
+    req.logIn(user, (err2) => {
+      if (err2) {
+        console.error('[oauth] login error:', err2);
+        return res.redirect('/login?error=login_failed');
+      }
+      req.session.save(() => res.redirect('/'));
+    });
+  })(req, res, next);
+}
+
+app.get('/auth/google/callback', handleGoogleCallback);
+// Support NextAuth-style callback path if configured in env
+app.get('/api/auth/callback/google', handleGoogleCallback);
+app.post('/logout', (req, res, next) => {
+  req.logout(err => {
+    if (err) return next(err);
+    req.session.destroy(() => res.redirect('/login'));
+  });
+});
+
+function ensureAuth(req, res, next) {
+  if (req.isAuthenticated && req.isAuthenticated()) return next();
+  if (req.path.startsWith('/auth')) return next();
+  if (req.path.startsWith('/api/auth')) return next();
+  if (req.path === '/login') return next();
+  return res.redirect('/login');
+}
+
+app.get('/login', (req, res) => {
+  const err = req.query.error ? String(req.query.error) : '';
+  const errHtml = err
+    ? `<div style="margin:14px 0;padding:10px 12px;border:1px solid #a33;color:#ffd7d7;background:#3b1a1a;border-radius:6px;">Login error: ${err}</div>`
+    : '';
+  res.send(`<!doctype html><html><head><title>Login</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  </head>
+  <body style="background:#1e1e1e;color:#d4d4d4;font-family:Segoe UI,Tahoma,Arial,sans-serif;min-height:100vh;margin:0;display:flex;align-items:center;justify-content:center;">
+  <div style="width:100%;max-width:520px;background:#252526;padding:28px;border:1px solid #3e3e42;border-radius:10px;box-shadow:0 6px 24px rgba(0,0,0,0.35);text-align:center;">
+    <h2 style="color:#569cd6;margin:0 0 8px 0;">Log Viewer Login</h2>
+    ${errHtml}
+    <p style="margin: 8px 0 18px;">Sign in with Google to continue.</p>
+    <a href="/auth/google" style="display:inline-block;background:#0e639c;border:1px solid #1177bb;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;">Continue with Google</a>
+  </div></body></html>`);
+});
+
+// Quick auth status endpoint
+app.get('/me', (req, res) => {
+  if (req.isAuthenticated && req.isAuthenticated()) {
+    return res.json({ authenticated: true, user: { id: req.user.id, email: req.user.email, name: req.user.name } });
+  }
+  return res.json({ authenticated: false });
+});
+
+// Apply auth for protected routes below
+app.use(ensureAuth);
 
 // Resolve the log file path with environment overrides and safe fallbacks
 function resolveLogPath() {
@@ -29,7 +197,7 @@ function resolveLogPath() {
   }
 
   // Default candidates
-  candidates.push("/var/log/alta.log");
+  candidates.push('/var/log/alta.log');
   candidates.push(path.join(__dirname, "alta.log"));
   candidates.push(path.join(process.cwd(), "alta.log"));
 
@@ -318,9 +486,10 @@ app.get("/", (req, res) => {
       liveMode: true,
       lines,
       currentLogPath,
-      sseUrl: `/stream?lines=${encodeURIComponent(
+  sseUrl: `/stream?lines=${encodeURIComponent(
         lines
-      )}&logFile=${encodeURIComponent(currentLogPath)}`,
+  )}&logFile=${encodeURIComponent(currentLogPath)}`,
+  user: req.user || null
     });
   }
 
@@ -346,9 +515,10 @@ app.get("/", (req, res) => {
     liveMode: false,
     lines,
     currentLogPath,
-    sseUrl: `/stream?lines=${encodeURIComponent(
+  sseUrl: `/stream?lines=${encodeURIComponent(
       lines
-    )}&logFile=${encodeURIComponent(currentLogPath)}`,
+  )}&logFile=${encodeURIComponent(currentLogPath)}`,
+  user: req.user || null
   });
 });
 
