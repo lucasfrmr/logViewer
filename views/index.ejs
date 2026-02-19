@@ -327,14 +327,29 @@
     </style>
 </head>
 <body>
+    <div style="position: fixed; top: 10px; right: 12px; display:flex; align-items:center; gap:8px; z-index:1000;">
+        <% if (typeof user !== 'undefined' && user) { %>
+            <span style="color:#9cdcfe; font-size: 13px;">Signed in as <strong><%= user.name || user.email %></strong></span>
+            <form action="/logout" method="post" style="display:inline; margin:0;">
+                <button class="btn btn-secondary" type="submit" style="padding:6px 10px;">Logout</button>
+            </form>
+        <% } %>
+    </div>
     <div class="header">
         <h1>System Log Viewer</h1>
         
         <div class="controls">
+            <input type="text" id="logFileInput" class="search-box" placeholder="Path to log file (e.g., /var/log/alta.log)" value="<%= currentLogPath || '' %>">
+            <select id="liveSelect" class="btn btn-secondary" style="padding: 8px;">
+                <option value="0" <%= (liveMode ? '' : 'selected') %>>Static</option>
+                <option value="1" <%= (liveMode ? 'selected' : '') %>>Live tail</option>
+            </select>
+            <input type="number" id="linesInput" class="search-box" style="max-width: 140px;" placeholder="Lines" min="10" max="5000" step="10" value="<%= typeof lines !== 'undefined' ? lines : 200 %>">
             <input type="text" id="searchBox" class="search-box" placeholder="Search logs..." value="<%= search %>">
             
             <button onclick="applyFilters()" class="btn">Search</button>
             <button onclick="clearAllFilters()" class="btn btn-secondary">Clear Filters</button>
+            <button onclick="applyPathAndMode()" class="btn">Go</button>
             <% if (search) { %>
                 <a href="/?perPage=<%= perPage %>" class="btn btn-secondary">Clear Search</a>
             <% } %>
@@ -451,7 +466,7 @@
         <% } %>
     </div>
 
-    <% if (totalPages > 1) { %>
+    <% if (!liveMode && totalPages > 1) { %>
         <div class="pagination">
             <% if (hasPrevPage) { %>
                 <a href="?page=<%= currentPage - 1 %>&perPage=<%= perPage %>&search=<%= encodeURIComponent(search) %>">&laquo; Previous</a>
@@ -493,14 +508,38 @@
         </div>
     <% } %>
 
+    <script id="viewer-config" type="application/json"><%- JSON.stringify({
+        liveMode: !!(typeof liveMode !== 'undefined' && liveMode),
+        sseUrl: (typeof sseUrl !== 'undefined' && sseUrl) || '',
+        currentLogPath: (typeof currentLogPath !== 'undefined' && currentLogPath) || '',
+        lines: (typeof lines !== 'undefined' && lines) || 200
+    }) %></script>
+
     <script>
-        let sortColumn = '';
+    let sortColumn = '';
         let sortDirection = 'asc';
+        const __cfgEl = document.getElementById('viewer-config');
+        const __cfg = __cfgEl ? JSON.parse(__cfgEl.textContent || '{}') : {};
+        const liveMode = !!__cfg.liveMode;
+        const sseUrl = __cfg.sseUrl || '';
 
         function changePerPage(value) {
             const url = new URL(window.location);
             url.searchParams.set('perPage', value);
             url.searchParams.set('page', '1'); // Reset to first page
+            window.location.href = url.toString();
+        }
+
+        function applyPathAndMode() {
+            const url = new URL(window.location);
+            const logFile = document.getElementById('logFileInput').value.trim();
+            const live = document.getElementById('liveSelect').value;
+            const lines = document.getElementById('linesInput').value;
+            if (logFile) url.searchParams.set('logFile', logFile);
+            else url.searchParams.delete('logFile');
+            if (live === '1') url.searchParams.set('live', '1'); else url.searchParams.set('live', '0');
+            if (lines) url.searchParams.set('lines', lines);
+            url.searchParams.set('page', '1');
             window.location.href = url.toString();
         }
 
@@ -747,6 +786,63 @@
                     applyFilters();
                 }
             });
+
+            // Live tail via SSE
+            if (liveMode && sseUrl) {
+                const es = new EventSource(sseUrl);
+                const tbody = document.querySelector('#logTable tbody');
+                const infoElement = document.querySelector('.info');
+
+                function ipNum(ip) {
+                    const parts = ip.split('.').map(n => parseInt(n, 10));
+                    if (parts.length !== 4 || parts.some(n => isNaN(n))) return -1;
+                    return ((parts[0] << 24) >>> 0) + (parts[1] << 16) + (parts[2] << 8) + parts[3];
+                }
+
+                function addRow(log) {
+                    const tr = document.createElement('tr');
+                    tr.dataset.type = log.logType || 'other';
+                    tr.innerHTML = `
+                        <td class="timestamp">${log.timestamp || ''}</td>
+                        <td class="source">${log.source || ''}</td>
+                        <td class="client-ip">${log.clientIP || '-'}</td>
+                        <td class="device-name">${log.deviceName || '-'}</td>
+                        <td><span class="log-type ${log.logType || 'other'}">${log.logType || 'other'}</span></td>
+                        <td class="message">${log.message || ''}</td>
+                    `;
+                    // Prepend so newest appears at the top
+                    if (tbody.firstChild) tbody.insertBefore(tr, tbody.firstChild);
+                    else tbody.appendChild(tr);
+                    // Keep only the last N rows if lines is set
+                    const maxRows = parseInt(document.getElementById('linesInput').value || '200', 10);
+                    while (tbody.rows.length > maxRows) tbody.deleteRow(0);
+                    populateFilters();
+                    applyAllFilters();
+                    updateFilteredCount();
+                }
+
+                es.addEventListener('init', (e) => {
+                    const payload = JSON.parse(e.data);
+                    if (Array.isArray(payload.logs)) {
+                        // Clear tbody and insert init rows (already newest-first from server)
+                        tbody.innerHTML = '';
+                        payload.logs.forEach(addRow);
+                    }
+                    if (infoElement) infoElement.textContent = `Showing ${tbody.rows.length} of ${tbody.rows.length} log entries (live)`;
+                });
+
+                es.addEventListener('log', (e) => {
+                    const log = JSON.parse(e.data);
+                    addRow(log);
+                });
+
+                es.addEventListener('error', (e) => {
+                    try {
+                        const payload = JSON.parse(e.data);
+                        if (infoElement) infoElement.textContent = `Live error: ${payload.message}`;
+                    } catch(_) {}
+                });
+            }
         });
     </script>
 </body>
