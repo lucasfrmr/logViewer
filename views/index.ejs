@@ -537,7 +537,7 @@
             const lines = document.getElementById('linesInput').value;
             if (logFile) url.searchParams.set('logFile', logFile);
             else url.searchParams.delete('logFile');
-            if (live === '1') url.searchParams.set('live', '1'); else url.searchParams.delete('live');
+            if (live === '1') url.searchParams.set('live', '1'); else url.searchParams.set('live', '0');
             if (lines) url.searchParams.set('lines', lines);
             url.searchParams.set('page', '1');
             window.location.href = url.toString();
